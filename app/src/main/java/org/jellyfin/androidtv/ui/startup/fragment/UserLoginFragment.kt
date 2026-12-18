@@ -12,6 +12,7 @@ import androidx.fragment.app.replace
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -32,6 +33,7 @@ class UserLoginFragment : Fragment() {
 		const val TAG_LOGIN_METHOD = "login_method"
 	}
 
+	private var hasOAuth = false
 	private val userLoginViewModel: UserLoginViewModel by activityViewModel()
 	private val backgroundService: BackgroundService by inject()
 	private var _binding: FragmentUserLoginBinding? = null
@@ -57,6 +59,7 @@ class UserLoginFragment : Fragment() {
 
 		binding.cancel.setOnClickListener { parentFragmentManager.popBackStack() }
 		binding.useCredentials.setOnClickListener { setLoginMethod<UserLoginCredentialsFragment>() }
+		binding.useOauth.setOnClickListener { setLoginMethod<UserLoginOAuthFragment>() }
 		binding.useQuickconnect.setOnClickListener { setLoginMethod<UserLoginQuickConnectFragment>() }
 
 		return binding.root
@@ -66,6 +69,20 @@ class UserLoginFragment : Fragment() {
 		super.onViewCreated(view, savedInstanceState)
 
 		userLoginViewModel.clearLoginState()
+
+		hasOAuth = false
+		viewLifecycleOwner.lifecycleScope.launch {
+			val server = userLoginViewModel.server.value ?: return@launch
+			try {
+				userLoginViewModel.discoverOAuth(server)
+				hasOAuth = true
+				binding.useOauth.isVisible = true
+			} catch (err: CancellationException) {
+				throw err
+			} catch (_: Exception) {
+				// Optional. Local login remains available on older servers.
+			}
+		}
 
 		// Open initial fragment
 		if (skipQuickConnect) setLoginMethod<UserLoginCredentialsFragment>()
@@ -85,7 +102,9 @@ class UserLoginFragment : Fragment() {
 				// Disable QuickConnect when unavailable
 				userLoginViewModel.quickConnectState.onEach { state ->
 					binding.useQuickconnect.isEnabled = state != UnavailableQuickConnectState
-					if (state == UnavailableQuickConnectState) setLoginMethod<UserLoginCredentialsFragment>()
+					if (state == UnavailableQuickConnectState &&
+						childFragmentManager.findFragmentByTag(TAG_LOGIN_METHOD) is UserLoginQuickConnectFragment
+					) setLoginMethod<UserLoginCredentialsFragment>()
 				}.launchIn(this)
 			}
 		}
@@ -100,6 +119,7 @@ class UserLoginFragment : Fragment() {
 	private inline fun <reified T : Fragment> setLoginMethod() {
 		val currentFragment = childFragmentManager.findFragmentByTag(TAG_LOGIN_METHOD)
 		if (currentFragment is T) return
+		if (currentFragment is UserLoginQuickConnectFragment) userLoginViewModel.stopQuickConnect()
 
 		childFragmentManager.commit {
 			setTransition(FragmentTransaction.TRANSIT_FRAGMENT_FADE)
@@ -107,6 +127,7 @@ class UserLoginFragment : Fragment() {
 		}
 
 		// Hide button for active fragment
+		binding.useOauth.isVisible = hasOAuth && T::class != UserLoginOAuthFragment::class
 		binding.useCredentials.isVisible = T::class != UserLoginCredentialsFragment::class
 		binding.useQuickconnect.isVisible = T::class != UserLoginQuickConnectFragment::class
 	}

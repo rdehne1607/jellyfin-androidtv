@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import org.jellyfin.androidtv.BuildConfig
@@ -134,10 +135,6 @@ class SelectServerFragment : Fragment() {
 
 		viewLifecycleOwner.lifecycleScope.launch {
 			viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-				binding.discoveryProgressIndicator.isVisible = true
-				binding.discoveryServers.isVisible = true
-				binding.discoveryServers.isFocusable = false
-
 				startupViewModel.storedServers.onEach { servers ->
 					storedServerAdapter.items = servers.map { StatefulServer(server = it) }
 
@@ -151,15 +148,17 @@ class SelectServerFragment : Fragment() {
 					if (servers.isEmpty()) binding.enterServerAddress.requestFocus()
 				}.launchIn(this)
 
-				startupViewModel.discoveredServers.onEach { servers ->
+				combine(startupViewModel.discoveredServers, startupViewModel.discovering) { servers, searching ->
+					servers to searching
+				}.onEach { (servers, searching) ->
+					binding.discoveryProgressIndicator.isVisible = searching
 					discoveryServerAdapter.items = servers.map { StatefulServer(server = it) }
 
 					binding.discoveryServers.isFocusable = servers.any()
 					binding.discoveryServers.isVisible = discoveryServerAdapter.itemCount > 0
-					binding.discoveryNoneFound.isVisible = discoveryServerAdapter.itemCount == 0
+					binding.discoveryNoneFound.isVisible = !searching && servers.isEmpty()
 				}.launchIn(this)
 
-				binding.discoveryProgressIndicator.isVisible = false
 			}
 		}
 

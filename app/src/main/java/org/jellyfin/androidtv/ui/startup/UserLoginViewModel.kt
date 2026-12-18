@@ -3,6 +3,7 @@ package org.jellyfin.androidtv.ui.startup
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,11 +13,15 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.decodeFromJsonElement
+import org.jellyfin.androidtv.auth.DeviceAuthorization
+import org.jellyfin.androidtv.auth.model.AuthenticatedState
 import org.jellyfin.androidtv.auth.model.AuthenticatingState
 import org.jellyfin.androidtv.auth.model.AutomaticAuthenticateMethod
 import org.jellyfin.androidtv.auth.model.ConnectedQuickConnectState
 import org.jellyfin.androidtv.auth.model.CredentialAuthenticateMethod
 import org.jellyfin.androidtv.auth.model.LoginState
+import org.jellyfin.androidtv.auth.model.OAuthAuthenticateMethod
 import org.jellyfin.androidtv.auth.model.PendingQuickConnectState
 import org.jellyfin.androidtv.auth.model.QuickConnectAuthenticateMethod
 import org.jellyfin.androidtv.auth.model.QuickConnectState
@@ -30,7 +35,9 @@ import org.jellyfin.androidtv.util.sdk.forUser
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.exception.ApiClientException
 import org.jellyfin.sdk.api.client.extensions.quickConnectApi
+import org.jellyfin.sdk.api.client.util.ApiSerializer
 import org.jellyfin.sdk.model.DeviceInfo
+import org.jellyfin.sdk.model.api.AuthenticationResult
 import timber.log.Timber
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
@@ -49,7 +56,38 @@ class UserLoginViewModel(
 	private val _server = MutableStateFlow<Server?>(null)
 	val server = _server.asStateFlow()
 
+	private var oauth: DeviceAuthorization? = null
+
+	suspend fun discoverOAuth(server: Server) {
+		oauth = null
+		val provider = DeviceAuthorization.discover(server.address)
+		if (server == this.server.value) oauth = provider
+	}
+
+	suspend fun signInWithOAuth(showCode: (String, String) -> Unit) {
+		val server = requireNotNull(server.value)
+		val provider = requireNotNull(oauth)
+		require(server.address.removeSuffix("/") == provider.resource)
+		val device = defaultDeviceInfo.forUser(UUID.randomUUID())
+		val client = quickConnectApi.clientInfo
+		val response = provider.signIn(client.name, client.version, device.id, device.name, showCode)
+		check(server == this.server.value)
+		val result = ApiSerializer.json.decodeFromJsonElement<AuthenticationResult>(response)
+		authenticationRepository.authenticate(server, OAuthAuthenticateMethod(result)).collect {
+			_loginState.emit(it)
+			check(it == AuthenticatedState)
+		}
+	}
+
 	private val quickConnectApi = jellyfin.createApi()
+	private var quickConnectJob: Job? = null
+
+	fun stopQuickConnect() {
+		quickConnectJob?.cancel()
+		quickConnectSecret = null
+		if (_quickConnectState.value != UnavailableQuickConnectState) _quickConnectState.value = UnknownQuickConnectState
+	}
+
 	private var quickConnectSecret: String? = null
 	private val _quickConnectState = MutableStateFlow<QuickConnectState>(UnknownQuickConnectState)
 	val quickConnectState = _quickConnectState.asStateFlow()
@@ -97,8 +135,9 @@ class UserLoginViewModel(
 			_quickConnectState.emit(UnavailableQuickConnectState)
 		}
 
-		// Update every 5 seconds until QuickConnect is inactive or the view model is cancelled
-		viewModelScope.launch {
+		// Stop polling when the user switches to another sign-in method.
+		quickConnectJob?.cancel()
+		quickConnectJob = viewModelScope.launch {
 			while (isActive) {
 				delay(5.seconds)
 				if (!updateQuickConnectState()) break

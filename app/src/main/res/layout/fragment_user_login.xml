@@ -98,6 +98,15 @@
             android:text="@string/action_use_quickconnect" />
 
         <Button
+            android:id="@+id/use_oauth"
+            style="@style/Button.Default"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="@string/action_use_oauth"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/cancel"
             style="@style/Button.Default"
             android:layout_width="wrap_content"

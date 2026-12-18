@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -82,12 +83,15 @@ class ServerRepositoryImpl(
 	}
 
 	override suspend fun loadDiscoveryServers() {
+		_discoveredServers.value = emptyList()
 		val servers = mutableListOf<Server>()
 
 		jellyfin.discovery
 			.discoverLocalServers()
 			.map(ServerDiscoveryInfo::toServer)
+			.catch { Timber.w(it, "Local server discovery unavailable") }
 			.collect { server ->
+				if (servers.any { it.id == server.id || it.address == server.address }) return@collect
 				servers += server
 				_discoveredServers.emit(servers.toList())
 			}

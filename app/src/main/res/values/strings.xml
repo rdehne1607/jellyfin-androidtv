@@ -480,6 +480,9 @@
     <string name="home_section_resume_book">Continue reading</string>
     <string name="action_login">Sign in</string>
     <string name="action_use_password">Use a password</string>
+    <string name="action_use_oauth">Single sign-on</string>
+    <string name="login_oauth_visit">Open %1$s on another device and enter this code</string>
+    <string name="login_oauth_failed">Sign-in failed or expired. Try again or choose another sign-in method.</string>
     <string name="action_use_quickconnect">Use Quick Connect</string>
     <string name="input_username">Username</string>
     <string name="input_password">Password</string>

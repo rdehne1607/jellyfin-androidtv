@@ -42,6 +42,8 @@ class StartupViewModel(
 	}.thenBy { user -> user.name }
 
 	private val discoveryMutex = Mutex()
+	private val _discovering = MutableStateFlow(false)
+	val discovering = _discovering.asStateFlow()
 
 	fun getServer(id: UUID) = serverRepository.storedServers.value
 		.find { it.id == id }
@@ -76,7 +78,12 @@ class StartupViewModel(
 
 		viewModelScope.launch(Dispatchers.IO) {
 			discoveryMutex.withLock {
-				serverRepository.loadDiscoveryServers()
+				_discovering.value = true
+				try {
+					serverRepository.loadDiscoveryServers()
+				} finally {
+					_discovering.value = false
+				}
 			}
 		}
 	}
